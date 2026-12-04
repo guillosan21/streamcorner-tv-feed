@@ -4,28 +4,22 @@ const PROVIDERS = [
   ["TimStreams", "timstreams"],
   ["PPV", "ppv"],
   ["DLStreams", "dlstreams"],
-  ["ZLive", "zlive"],
-  ["SportsUpa", "sportsupa"],
+  ["StreamFree", "streamfree"],
   ["Sports Streams", "highfly"],
 ];
 
 const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : 0;
 
-export function buildProviderHealth({ games = [], catalogCounts = {}, collectors = {}, sportsUpaFailures = {} } = {}) {
+export function buildProviderHealth({ games = [], catalogCounts = {}, collectors = {} } = {}) {
   const sources = games.flatMap((game) => Array.isArray(game.sources) ? game.sources : []);
   return Object.fromEntries(PROVIDERS.map(([provider, key]) => {
     const collector = collectors[key] || {};
-    const catalogCount = key === "sportsupa"
-      ? count(catalogCounts.sportsupaMain) + count(catalogCounts.sportsupaAdmin)
-      : count(catalogCounts[key]);
+    const catalogCount = count(catalogCounts[key]);
     const sourceCount = sources.filter((source) => source?.provider === provider).length;
-    const failedSportsUpaCollectors = [sportsUpaFailures.main, sportsUpaFailures.admin].filter(Boolean).length;
-    const failed = key === "sportsupa" ? failedSportsUpaCollectors > 0
-      : key === "streamcorner" && typeof collector.collectionFailed === "boolean"
+    const failed = key === "streamcorner" && typeof collector.collectionFailed === "boolean"
         ? collector.collectionFailed : Boolean(collector.error || collector.errors?.length);
-    const partialFailure = key === "sportsupa" && failedSportsUpaCollectors === 1;
     const state = failed
-      ? (sourceCount || catalogCount || partialFailure ? "degraded" : "unavailable")
+      ? (sourceCount || catalogCount ? "degraded" : "unavailable")
       : sourceCount ? "available" : "no-playable-sources";
     // Select fixed strings; never publish collector errors, URLs, or installation data.
     const diagnostic = key === "timstreams" && collector.unreachablePlayerHostCount > 0

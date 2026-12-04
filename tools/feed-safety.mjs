@@ -1,5 +1,6 @@
 import { feedSourceKey } from "./playback-identity.mjs";
 import { isKnownStandardDefinition } from "./stream-quality.mjs";
+import { isRetiredSource } from "./retired-snapshot.mjs";
 
 const DEFAULT_MIN_PREVIOUS_SOURCES = 20;
 const DEFAULT_MAX_LOSS_RATIO = 0.5;
@@ -28,9 +29,8 @@ function timeValidCoverageSources(games, updatedAt, nowMs, finalEventIds = new S
     if (game?.scoreboardEventId && finalEventIds.has(game.scoreboardEventId)) continue;
     if (!gameIsTimeValid(game, nowMs, recentFeed)) continue;
     for (const source of Array.isArray(game.sources) ? game.sources : []) {
-      // Omit opaque Pizarra entries and retired Streamed identities. Restored
-      // StreamCorner direct media is active coverage and must be protected.
-      if (["Pizarra MX", "Streamed"].includes(source?.provider)) continue;
+      // Intentional retirement must neither block refreshes nor mask active loss.
+      if (isRetiredSource(source)) continue;
       const key = feedSourceKey(source);
       if (!key) continue;
       if (isKnownStandardDefinition(source)) knownSdKeys.add(key);

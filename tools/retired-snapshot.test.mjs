@@ -88,11 +88,11 @@ test("retirement classifier preserves a different provider on shared embed host"
   assert.equal(isRetiredSource({ provider: "Streamed", embedUrl: "https://other.example/watch" }), true);
 });
 
-test("retirement exception requires exact public HD SportsUpa Admin provenance", () => {
+test("SportsUpa retirement includes former HD Admin exceptions", () => {
   const source = { provider: "SportsUpa", embedProvider: "SportsUpa", hd: true, url: "",
     name: "SportsUpa • Admin HD 1", embedUrl: "https://embed.st/embed/admin/example/1",
     headers: { Referer: "https://sportsupa.st/" } };
-  assert.equal(isRetiredSource(source), false);
+  assert.equal(isRetiredSource(source), true);
   for (const override of [
     { provider: "Streamed" }, { embedProvider: "Streamed" }, { name: "Streamed • HD 1" },
     { hd: false }, { hd: null }, { provider: "PPV" },

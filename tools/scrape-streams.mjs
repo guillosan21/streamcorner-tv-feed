@@ -3,19 +3,19 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fetchTimStreamsGames } from "./timstreams.mjs";
-import { fetchZLiveGames } from "./zlive.mjs";
+import { fetchStreamFreeGames } from "./streamfree.mjs";
 import { espnEventInfo, mergeEventInfoRows } from "./event-info.mjs";
-import { collectSportsUpaMainGames, isCurrentSportsUpaMainSource, isSportsUpaHdSource } from "./sportsupa.mjs";
+import { isCurrentSportsUpaMainSource } from "./sportsupa.mjs";
 import { fetchPpvGames } from "./ppvstreams.mjs";
 import { fetchDlStreamsGames, findBroadcastChannelGames } from "./dlstreams.mjs";
 import { fetchHighflyGames, attachAddonSources, preferAddonOverPpv } from "./highfly.mjs";
-import { feedSourceKey, isOpaqueTimStreamsSource, isOpaqueZLiveSource, isRetiredPizarraSource, isNativeStreamCornerSource, isStreamCornerNativeCandidate } from "./playback-identity.mjs";
+import { feedSourceKey, isOpaqueTimStreamsSource, isNativeStreamCornerSource, isStreamCornerNativeCandidate } from "./playback-identity.mjs";
 import { loadTrustedFeedBaseline } from "./feed-baseline.mjs";
 import { compareFeedSourceCoverage } from "./feed-safety.mjs";
 import { assertSufficientEspnScheduleCoverage, espnLiveScheduleDates, espnScheduleDates, fetchEspnSchedules } from "./espn-schedules.mjs";
 import { fetchStreamCornerGames } from "./streamcorner.mjs";
 import { filterKnownStandardDefinitionSources, maxHeightFromManifest } from "./stream-quality.mjs";
-import { isRetiredSource } from "./retired-snapshot.mjs";
+import { isRetiredSource, filterRetiredSources } from "./retired-snapshot.mjs";
 import { buildProviderHealth } from "./provider-health.mjs";
 
 const APP_FEED_OUTPUT = process.env.APP_FEED_OUTPUT || "app/src/main/assets/games.json";
@@ -417,23 +417,17 @@ export function sourceProvenanceErrors(rows) {
       if (isRetiredSource(source)) {
         errors.push(`${game.id}: retired source cannot be published`);
       }
-      if (!["StreamCorner", "TimStreams", "PPV", "Sports Streams", "DLStreams", "SportsUpa", "ZLive"].includes(provider)) {
+      if (!["StreamCorner", "TimStreams", "PPV", "Sports Streams", "DLStreams", "StreamFree"].includes(provider)) {
         errors.push(`${game.id}: invalid provider ${provider || "<empty>"}`);
       }
       if (!String(source.name || "").startsWith(`${provider} • `)) {
         errors.push(`${game.id}: label ${source.name || "<empty>"} disagrees with ${provider || "<empty>"}`);
-      }
-      if (provider === "SportsUpa" && !isSportsUpaHdSource(source)) {
-        errors.push(`${game.id}: SportsUpa requires an affirmative HD canonical Main or Admin source`);
       }
       if (isStreamCornerNativeCandidate(source) && !isNativeStreamCornerSource(source)) {
         errors.push(`${game.id}: StreamCorner native source requires an exact stable ingest binding`);
       }
       if (provider === "TimStreams" && rawProviderRef && !isOpaqueTimStreamsSource(source)) {
         errors.push(`${game.id}: TimStreams source must be an exact catalog ref without published transport state`);
-      }
-      if ((provider === "ZLive" || /^zlive:/i.test(rawProviderRef.trim())) && !isOpaqueZLiveSource(source)) {
-        errors.push(`${game.id}: ZLive requires an opaque event reference without transport state`);
       }
       if (inferred && embedProvider !== inferred) {
         errors.push(`${game.id}: source has embedProvider=${embedProvider || "<empty>"}, expected ${inferred}`);
@@ -605,12 +599,8 @@ function activeGameAt(game, nowMs) {
 
 export async function inspectStreamCapabilities(source, provider = "") {
   if (isRetiredSource(source)) return null;
-  if (source.provider === "ZLive" || /^zlive:/i.test(String(source.providerSourceRef || "").trim())) {
-    return isOpaqueZLiveSource(source) ? source : null;
-  }
   if (isStreamCornerNativeCandidate(source)) return isNativeStreamCornerSource(source) ? source : null;
   if (source.provider === "TimStreams" && source.providerSourceRef) return isOpaqueTimStreamsSource(source) ? source : null;
-  if (source.provider === "SportsUpa") return isSportsUpaHdSource(source) ? source : null;
   if (!source.url) {
     if (!source.embedUrl) return null;
     // TimStreams already verifies the underlying live manifest before returning
@@ -682,9 +672,7 @@ try {
       previousFeedTrusted = trusted;
       if (trusted) console.log(`Loaded trusted previous feed baseline from ${source}`);
       else console.warn("No trusted previous feed baseline is available");
-      return { ...feed, games: (Array.isArray(feed.games) ? feed.games : [])
-        .map((game) => ({ ...game, sources: (game.sources || []).filter((source) => !isRetiredSource(source)) }))
-        .filter((game) => game.sources.length || !isRetiredPizarraSource({ provider: game.provider })) };
+      return { ...feed, games: filterRetiredSources(feed.games) };
     });
     return previousFeedPromise;
   }
@@ -752,7 +740,6 @@ try {
 
   const now = new Date();
   const catalogCounts = {};
-  const sportsUpaFailures = { main: false, admin: false };
   let games = [];
 
   console.log("Fetching StreamCorner catalog from current provider domain");
@@ -784,26 +771,12 @@ try {
   games.push(...(dlStreams.games.length ? dlStreams.games : retainedDlStreams).filter(isSupportedSportsEntry));
 
 
-  console.log("Fetching SportsUpa HD Main catalog");
-  try {
-    const sportsUpa = await collectSportsUpaMainGames({ now });
-    catalogCounts.sportsupaMain = sportsUpa.length;
-    games.push(...sportsUpa.filter(isSupportedSportsEntry));
-  } catch {
-    sportsUpaFailures.main = true;
-    catalogCounts.sportsupaMain = 0;
-    console.warn("SportsUpa Main catalog unavailable; omitted without changing other providers");
-  }
-
-  // The current site's get(path) adapter is PPV-only. The obsolete streamed.pk Admin
-  // catalog is not SportsUpa provenance and must not be republished under its label.
-  catalogCounts.sportsupaAdmin = 0;
-
-  console.log("Fetching ZLive catalog");
-  const zlive = await fetchZLiveGames(new Date());
-  catalogCounts.zlive = zlive.catalogCount;
-  if (zlive.error) console.warn(`ZLive unavailable: ${zlive.error}`);
-  games.push(...zlive.games.filter(isSupportedSportsEntry));
+  console.log("Fetching StreamFree catalog");
+  const streamFree = await fetchStreamFreeGames(now);
+  catalogCounts.streamfree = streamFree.catalogCount;
+  if (streamFree.error) console.warn(`StreamFree unavailable: ${streamFree.error}`);
+  games.push(...streamFree.games.filter(isSupportedSportsEntry));
+  games = filterRetiredSources(games);
 
   console.log("Fetching ESPN schedules and scoreboards");
   const schedule = await fetchMajorLeagueSchedules(now);
@@ -876,7 +849,7 @@ try {
         return true;
       });
   });
-  games = games.filter((game) => !["highfly", "streamcorner"].includes(game.provider) || game.sources.length);
+  games = filterRetiredSources(games).filter((game) => !["highfly", "streamcorner"].includes(game.provider) || game.sources.length);
   const provenanceErrors = sourceProvenanceErrors(games);
   if (provenanceErrors.length) {
     throw new Error(`source provenance validation failed (${provenanceErrors.length}): ${provenanceErrors.slice(0, 5).join("; ")}`);
@@ -950,8 +923,8 @@ try {
 
   if (STATUS_OUTPUT) {
     const providerHealth = buildProviderHealth({
-      games, catalogCounts, sportsUpaFailures,
-      collectors: { streamcorner: streamCorner, timstreams: timStreams, ppv, dlstreams: dlStreams, zlive, highfly },
+      games, catalogCounts,
+      collectors: { streamcorner: streamCorner, timstreams: timStreams, ppv, dlstreams: dlStreams, streamfree: streamFree, highfly },
     });
     await mkdir(dirname(STATUS_OUTPUT), { recursive: true });
     await writeFile(STATUS_OUTPUT, `${JSON.stringify({

@@ -1,16 +1,16 @@
 import { isRetiredPizarraSource } from "./playback-identity.mjs";
 import { isDeepStrictEqual } from "node:util";
-import { isSportsUpaAdminSource } from "./sportsupa.mjs";
 
 export function isRetiredSource(source) {
   if (isRetiredPizarraSource(source)) return true;
   const labels = [source?.provider, source?.embedProvider, String(source?.name || "").split("•", 1)[0]];
-  if (labels.some((label) => String(label || "").trim().toLowerCase() === "streamed")) return true;
-  if (String(source?.providerSourceRef || "").toLowerCase().startsWith("streamed:")) return true;
-  if (isSportsUpaAdminSource(source)) return false;
+  if (labels.some((label) => ["streamed", "zlive", "sportsupa", "spotsupa"].includes(String(label || "").trim().toLowerCase()))) return true;
+  if (/^(?:streamed|zlive|sportsupa|spotsupa):/i.test(String(source?.providerSourceRef || "").trim())) return true;
   return [source?.url, source?.embedUrl].some((value) => {
     try {
       const parsed = new URL(String(value || ""));
+      if (["zlive.st", "sportsupa.st", "spotsupa.st"].some((host) =>
+        parsed.hostname.toLowerCase() === host || parsed.hostname.toLowerCase().endsWith(`.${host}`))) return true;
       return parsed.hostname.toLowerCase() === "embed.st" &&
         !parsed.pathname.toLowerCase().startsWith("/embed/ingest/") &&
         (parsed.pathname.toLowerCase().startsWith("/embed/admin/") ||
@@ -21,17 +21,28 @@ export function isRetiredSource(source) {
   });
 }
 
+// Shared by fresh publication and trusted-baseline fallbacks. Keep independent
+// sources on mixed cards and retain ESPN's source-less schedule rows.
+export function filterRetiredSources(games) {
+  return (Array.isArray(games) ? games : []).flatMap((game) => {
+    const original = Array.isArray(game.sources) ? game.sources : [];
+    const sources = original.filter((source) => !isRetiredSource(source));
+    const retiredCard = isRetiredSource({ provider: game.provider }) || original.some(isRetiredSource);
+    return retiredCard && !sources.length ? [] : [{ ...game, sources }];
+  });
+}
+
 export function deriveRetiredSourceSnapshot(feed, status) {
   const sanitizedFeed = structuredClone(feed);
   const sanitizedStatus = structuredClone(status);
   let removedSourceCount = 0;
   let removedGameCount = 0;
   const removedSourceProviderCounts = {};
-  const cardsWithRetiredPizarra = new Set();
+  const cardsWithRetiredSources = new Set();
 
   for (const game of Array.isArray(sanitizedFeed.games) ? sanitizedFeed.games : []) {
     if (!Array.isArray(game.sources)) continue;
-    if (game.sources.some(isRetiredPizarraSource)) cardsWithRetiredPizarra.add(game);
+    if (game.sources.some(isRetiredSource)) cardsWithRetiredSources.add(game);
     game.sources = game.sources.filter((source) => {
       if (!isRetiredSource(source)) return true;
       removedSourceCount += 1;
@@ -44,8 +55,7 @@ export function deriveRetiredSourceSnapshot(feed, status) {
   // The previous snapshot already removed sources, so its retired-only cards are empty.
   // Keep unrelated source-less schedule rows and mixed-provider games intact.
   sanitizedFeed.games = sanitizedFeed.games.filter((game) => {
-    const retiredOnlyCard = (String(game?.provider || "").toLowerCase() === "streamed" ||
-      isRetiredPizarraSource({ provider: game?.provider }) || cardsWithRetiredPizarra.has(game)) &&
+    const retiredOnlyCard = (isRetiredSource({ provider: game?.provider }) || cardsWithRetiredSources.has(game)) &&
       Array.isArray(game.sources) && game.sources.length === 0;
     if (retiredOnlyCard) removedGameCount += 1;
     return !retiredOnlyCard;
@@ -59,12 +69,19 @@ export function deriveRetiredSourceSnapshot(feed, status) {
   }
 
   if (sanitizedFeed.catalogCounts) delete sanitizedFeed.catalogCounts.pizarramx;
+  for (const key of ["zlive", "sportsupa", "sportsupaMain", "sportsupaAdmin"]) {
+    if (sanitizedFeed.catalogCounts) delete sanitizedFeed.catalogCounts[key];
+    if (sanitizedStatus.catalogCounts) delete sanitizedStatus.catalogCounts[key];
+  }
+  for (const provider of ["ZLive", "SportsUpa"]) {
+    if (sanitizedStatus.providerHealth) delete sanitizedStatus.providerHealth[provider];
+  }
   delete sanitizedStatus.pizarramxError;
   delete sanitizedStatus.pizarramxRetainedGameCount;
   delete sanitizedStatus.streamedErrors;
   delete sanitizedStatus.streamedCatalogCounts;
   const providerQualityCounts = sanitizedStatus.qualityFilteredSourcesByProvider;
-  for (const retiredProvider of ["Streamed", "Pizarra MX"]) {
+  for (const retiredProvider of ["Streamed", "Pizarra MX", "ZLive", "SportsUpa"]) {
     if (providerQualityCounts && Object.hasOwn(providerQualityCounts, retiredProvider)) {
       const retiredQualityCount = Number(providerQualityCounts[retiredProvider]);
       delete providerQualityCounts[retiredProvider];
