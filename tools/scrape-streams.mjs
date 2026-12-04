@@ -8,7 +8,7 @@ import { fetchSportsBiteGames } from "./sportsbite.mjs";
 import { espnEventInfo, mergeEventInfoRows } from "./event-info.mjs";
 import { isCurrentSportsUpaMainSource } from "./sportsupa.mjs";
 import { fetchPpvGames } from "./ppvstreams.mjs";
-import { fetchDlStreamsGames, findBroadcastChannelGames } from "./dlstreams.mjs";
+import { channelPlayerUrl, fetchDlStreamsGames, findBroadcastChannelGames } from "./dlstreams.mjs";
 import { fetchHighflyGames, attachAddonSources, preferAddonOverPpv } from "./highfly.mjs";
 import { feedSourceKey, isOpaqueTimStreamsSource, isNativeStreamCornerSource, isStreamCornerNativeCandidate } from "./playback-identity.mjs";
 import { loadTrustedFeedBaseline } from "./feed-baseline.mjs";
@@ -363,11 +363,12 @@ export function attachTimeLimitedDlStreamsSources(games, now = new Date()) {
       game?.provider === "dlstreams" && String(game?.sourceId || "") === override.channelId &&
       game?.title === override.channelTitle && game?.is24x7 === true);
     if (!channel) continue;
-    const expectedEmbedUrl = `https://dlstreams.st/stream/stream-${override.channelId}.php`;
+    const expectedEmbedUrl = channelPlayerUrl(override.channelId);
+    const legacyEmbedUrl = `https://dlstreams.st/stream/stream-${override.channelId}.php`;
     const channelSources = (channel.sources || []).filter((source) =>
       source?.provider === "DLStreams" && source?.embedProvider === "DLStreams" &&
       source?.name === `DLStreams • ${override.channelTitle}` && !source?.url &&
-      source?.embedUrl === expectedEmbedUrl);
+      [expectedEmbedUrl, legacyEmbedUrl].includes(source?.embedUrl));
     if (!channelSources.length) continue;
 
     for (const game of rows) {
@@ -402,7 +403,7 @@ function inferredWebProvider(embedUrl) {
       host === "embedhd.st" || host.endsWith(".embedhd.st") ||
       host.endsWith(".ppvservices.st") || host.endsWith(".pandecocogaming.sbs") ||
       host.endsWith(".getsugatensho.sbs")) return "PPV";
-  if (host === "dlstreams.st" || host.endsWith(".dlstreams.st") || host.endsWith(".romponalis.st")) return "DLStreams";
+  if (host === "thedaddy.li" || host === "dlstreams.st" || host.endsWith(".dlstreams.st") || host.endsWith(".romponalis.st")) return "DLStreams";
   return "";
 }
 

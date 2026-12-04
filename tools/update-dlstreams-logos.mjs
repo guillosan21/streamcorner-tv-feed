@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 
 const CHANNELS_URL = "https://iptv-org.github.io/api/channels.json";
 const LOGOS_URL = "https://iptv-org.github.io/api/logos.json";
-const CATALOG_URL = "https://dlstreams.st/24-7-channels.php";
+const CATALOG_URL = "https://thedaddy.li/24-7-channels.php";
 
 const COUNTRY_TOKENS = new Map([
   ["usa", "US"], ["us", "US"], ["mx", "MX"], ["mexico", "MX"], ["ca", "CA"], ["canada", "CA"],

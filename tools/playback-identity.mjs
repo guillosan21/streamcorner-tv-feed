@@ -81,6 +81,10 @@ export function feedSourceKey(source) {
   const url = String(source?.url || "");
   if (url) return `direct:${url}:${String(source?.clearKey || "")}`;
   const embedUrl = String(source?.embedUrl || "");
+  if (source?.provider === "DLStreams") {
+    const wrapper = /^https:\/\/(?:dlstreams\.st|thedaddy\.li)\/stream\/stream-(\d{1,9})\.php$/.exec(embedUrl);
+    if (wrapper) return `dlstreams:channel:${wrapper[1]}`;
+  }
   return embedUrl ? `web:${embedUrl}` : "";
 }
 

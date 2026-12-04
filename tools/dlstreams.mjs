@@ -1,6 +1,5 @@
-const DLSTREAMS_SITE = "https://dlstreams.st/";
-const DLSTREAMS_CURRENT_SITE = "https://thedaddy.li/";
-const DLSTREAMS_CATALOG = new URL("24-7-channels.php", DLSTREAMS_CURRENT_SITE).href;
+const DLSTREAMS_SITE = "https://thedaddy.li/";
+const DLSTREAMS_CATALOG = new URL("24-7-channels.php", DLSTREAMS_SITE).href;
 const ROMPONALIS_PLAYER_PATHS = new Set([
   "/premiumtv/daddy2.php",
   "/premiumtv/daddy3.php",
@@ -84,7 +83,7 @@ function channelLogoUrl(id) {
   return /^https:\/\//i.test(value) ? value : "";
 }
 
-function channelPlayerUrl(id) {
+export function channelPlayerUrl(id) {
   const channelId = String(id || "").trim();
   if (!/^\d+$/.test(channelId)) return "";
   return new URL(`stream/stream-${channelId}.php`, DLSTREAMS_SITE).href;
@@ -185,7 +184,7 @@ export async function fetchDlStreamsGames(now) {
     const response = await fetch(`${DLSTREAMS_CATALOG}?updated=${Date.now()}`, {
       headers: {
         Accept: "text/html,application/xhtml+xml",
-        Referer: DLSTREAMS_CURRENT_SITE,
+        Referer: DLSTREAMS_SITE,
         "User-Agent": "StreamCorner-TV-Feed/1.14",
       },
       redirect: "error",
@@ -200,10 +199,8 @@ export async function fetchDlStreamsGames(now) {
     }
 
     const probe = channels.find((channel) => channel.id === "44") || channels[0];
-    const probeWatchUrl = new URL(`watch.php?id=${probe.id}`, DLSTREAMS_CURRENT_SITE).href;
-    const probeEmbedUrl = new URL(`stream/stream-${probe.id}.php`, DLSTREAMS_CURRENT_SITE).href;
-    const probeResponse = await fetch(probeEmbedUrl, {
-      headers: { Accept: "text/html", Referer: probeWatchUrl, "User-Agent": "StreamCorner-TV-Feed/1.14" },
+    const probeResponse = await fetch(channelPlayerUrl(probe.id), {
+      headers: { Accept: "text/html", ...channelPlayerHeaders(probe.id), "User-Agent": "StreamCorner-TV-Feed/1.14" },
       redirect: "error",
       signal: AbortSignal.timeout(20_000),
     });
