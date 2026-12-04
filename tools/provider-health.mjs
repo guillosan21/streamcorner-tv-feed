@@ -5,6 +5,7 @@ const PROVIDERS = [
   ["PPV", "ppv"],
   ["DLStreams", "dlstreams"],
   ["StreamFree", "streamfree"],
+  ["SportsBite", "sportsbite"],
   ["Sports Streams", "highfly"],
 ];
 

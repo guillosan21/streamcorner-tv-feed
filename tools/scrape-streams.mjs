@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { fetchTimStreamsGames } from "./timstreams.mjs";
 import { fetchStreamFreeGames } from "./streamfree.mjs";
+import { fetchSportsBiteGames } from "./sportsbite.mjs";
 import { espnEventInfo, mergeEventInfoRows } from "./event-info.mjs";
 import { isCurrentSportsUpaMainSource } from "./sportsupa.mjs";
 import { fetchPpvGames } from "./ppvstreams.mjs";
@@ -394,6 +395,7 @@ export function attachTimeLimitedDlStreamsSources(games, now = new Date()) {
 function inferredWebProvider(embedUrl) {
   const host = runCatchingUrlHost(embedUrl);
   if (!host) return "";
+  if (host === "embed.sportsbite.org") return "SportsBite";
   if (host === "tim-streams.com" || host === "timstreams.st" || host.endsWith(".timstreams.st") || /^cdx-\d+\.website$/.test(host)) return "TimStreams";
   if (host === "ppv.st" || host.endsWith(".ppv.st") ||
       host === "embedindia.st" || host.endsWith(".embedindia.st") ||
@@ -417,7 +419,7 @@ export function sourceProvenanceErrors(rows) {
       if (isRetiredSource(source)) {
         errors.push(`${game.id}: retired source cannot be published`);
       }
-      if (!["StreamCorner", "TimStreams", "PPV", "Sports Streams", "DLStreams", "StreamFree"].includes(provider)) {
+      if (!["StreamCorner", "TimStreams", "PPV", "Sports Streams", "DLStreams", "StreamFree", "SportsBite"].includes(provider)) {
         errors.push(`${game.id}: invalid provider ${provider || "<empty>"}`);
       }
       if (!String(source.name || "").startsWith(`${provider} • `)) {
@@ -772,10 +774,13 @@ try {
 
 
   console.log("Fetching StreamFree catalog");
-  const streamFree = await fetchStreamFreeGames(now);
+  const [streamFree, sportsBite] = await Promise.all([fetchStreamFreeGames(now), fetchSportsBiteGames()]);
   catalogCounts.streamfree = streamFree.catalogCount;
   if (streamFree.error) console.warn(`StreamFree unavailable: ${streamFree.error}`);
   games.push(...streamFree.games.filter(isSupportedSportsEntry));
+  catalogCounts.sportsbite = sportsBite.catalogCount;
+  if (sportsBite.error) console.warn(sportsBite.error);
+  games.push(...sportsBite.games.filter(isSupportedSportsEntry));
   games = filterRetiredSources(games);
 
   console.log("Fetching ESPN schedules and scoreboards");
@@ -924,7 +929,7 @@ try {
   if (STATUS_OUTPUT) {
     const providerHealth = buildProviderHealth({
       games, catalogCounts,
-      collectors: { streamcorner: streamCorner, timstreams: timStreams, ppv, dlstreams: dlStreams, streamfree: streamFree, highfly },
+      collectors: { streamcorner: streamCorner, timstreams: timStreams, ppv, dlstreams: dlStreams, streamfree: streamFree, sportsbite: sportsBite, highfly },
     });
     await mkdir(dirname(STATUS_OUTPUT), { recursive: true });
     await writeFile(STATUS_OUTPUT, `${JSON.stringify({

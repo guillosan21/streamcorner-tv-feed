@@ -6,9 +6,9 @@ test("reports active providers and distinguishes collector failure from empty ca
   const health = buildProviderHealth({ collectors: {
     timstreams: { error: "request failed" }, ppv: { error: "request failed" },
   } });
-  assert.deepEqual(Object.keys(health), ["StreamCorner", "TimStreams", "PPV", "DLStreams", "StreamFree", "Sports Streams"]);
+  assert.deepEqual(Object.keys(health), ["StreamCorner", "TimStreams", "PPV", "DLStreams", "StreamFree", "SportsBite", "Sports Streams"]);
   for (const provider of ["TimStreams", "PPV"]) assert.equal(health[provider].state, "unavailable");
-  for (const provider of ["StreamCorner", "DLStreams", "StreamFree", "Sports Streams"]) assert.equal(health[provider].state, "no-playable-sources");
+  for (const provider of ["StreamCorner", "DLStreams", "StreamFree", "SportsBite", "Sports Streams"]) assert.equal(health[provider].state, "no-playable-sources");
 });
 
 test("unmatched Sports Streams catalog entries are not classified as an outage", () => {
@@ -54,7 +54,7 @@ test("diagnostics never serialize raw failures, URLs, tokens, or extra collector
   const health = buildProviderHealth({ collectors: {
     streamcorner: { error: secret, warning: secret, decoderUrl: secret },
     timstreams: { error: secret }, ppv: { error: secret }, dlstreams: { error: secret },
-    highfly: { errors: [secret], config: secret }, streamfree: { error: secret },
+    highfly: { errors: [secret], config: secret }, streamfree: { error: secret }, sportsbite: { error: secret },
   } });
   assert.doesNotMatch(JSON.stringify(health), /https:|private|token|decoderUrl|config/);
   for (const row of Object.values(health)) {
