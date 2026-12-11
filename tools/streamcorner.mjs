@@ -2,8 +2,10 @@ import vm from "node:vm";
 import { Worker } from "node:worker_threads";
 import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { Resolver } from "node:dns/promises";
 
 const SITE = "https://strmcrnr.st/";
+const PUBLIC_CHANNEL_PLAYER_HOST = "amazon.com.pandecocogaming.sbs";
 const LEGACY_CATALOG_SITE = "https://streamcorner.st/";
 // #001 uses the exact versioned native HLS binding, independently verified on Android.
 const PROVIDERS = ["admin", "nba", "nfl", "alpha", "beta", "001", "003", "channels"];
@@ -412,6 +414,17 @@ export function prioritizeStreamCornerCatalogJobs(jobs, now, estimatedDurationSe
     .slice(0, limit);
 }
 
+// Withhold links only when DNS confirms there is no usable address. A transient
+// publisher DNS failure is not evidence that a provider's player disappeared.
+export async function streamCornerPlayerHostMissing(resolver = new Resolver({ timeout: 1500, tries: 1 })) {
+  const addresses = await Promise.allSettled([
+    resolver.resolve4(PUBLIC_CHANNEL_PLAYER_HOST),
+    resolver.resolve6(PUBLIC_CHANNEL_PLAYER_HOST),
+  ]);
+  return addresses.every(result => result.status === "fulfilled" ? result.value.length === 0 :
+    ["ENOTFOUND", "ENODATA"].includes(result.reason?.code));
+}
+
 export async function fetchStreamCornerGames(now, estimatedDurationSeconds, fetcher = fetch) {
   const catalogCounts = Object.fromEntries(PROVIDERS.map((provider) => [provider, 0]));
   let siteCatalog;
@@ -422,6 +435,12 @@ export async function fetchStreamCornerGames(now, estimatedDurationSeconds, fetc
       const { openStreamCornerPublicChannels } = await import('./streamcorner-site-catalog.mjs');
       siteCatalog = await openStreamCornerPublicChannels();
       catalogCounts.channels = siteCatalog.channels.length;
+      if (await streamCornerPlayerHostMissing()) {
+        return {
+          games: [], catalogCounts, decoderUrl: "", warning: "",
+          collectionFailed: true, error: "StreamCorner's public player hostname has no DNS address.",
+        };
+      }
       const jobs = prioritizeStreamCornerCatalogJobs(siteCatalog.channels, now, estimatedDurationSeconds, 20);
       let failures = 0;
       let next = 0;

@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { streamCornerCatalogRequestAllowed, openStreamCornerSiteCatalog, routeStreamCornerCatalogRequest,
   STREAMCORNER_PUBLIC_SITE, streamCornerPublicChannel, streamCornerPublicChannelPlayer } from './streamcorner-site-catalog.mjs';
-import { resolveStreamCornerIngestSource, streamCornerGameFromDetail, prioritizeStreamCornerCatalogJobs } from './streamcorner.mjs';
+import { resolveStreamCornerIngestSource, streamCornerGameFromDetail, prioritizeStreamCornerCatalogJobs,
+  streamCornerPlayerHostMissing } from './streamcorner.mjs';
 import { isNativeStreamCornerSource } from './playback-identity.mjs';
+
+test('only definitive missing player DNS records suppress the public StreamCorner links', async () => {
+  const fail = code => async () => { throw Object.assign(new Error(code), { code }); };
+  const noV6 = fail('ENODATA');
+  assert.equal(await streamCornerPlayerHostMissing({ resolve4: fail('ENOTFOUND'), resolve6: noV6 }), true);
+  assert.equal(await streamCornerPlayerHostMissing({ resolve4: fail('ETIMEOUT'), resolve6: noV6 }), false);
+  assert.equal(await streamCornerPlayerHostMissing({ resolve4: async () => ['192.0.2.1'], resolve6: noV6 }), false);
+  assert.equal(await streamCornerPlayerHostMissing({ resolve4: fail('ENODATA'), resolve6: async () => ['2001:db8::1'] }), false);
+});
 
 test('catalog browser allows only provider assets and public worker requests', () => {
   for (const url of ['https://streamcorner.st/', 'https://streamcorner.st/assets/current.js',
